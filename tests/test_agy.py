@@ -19,7 +19,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from ccswap import agy, cli, macos_keychain, providers
+from ccswap import agy, cli, linux_secret_service, macos_keychain, providers
 
 
 def auth(email="one@example.com", **extra):
@@ -169,8 +169,8 @@ def test_empty_inventory_cross_platform_never_reads_native(provider, monkeypatch
 
 
 def test_unsupported_platform_mutation_fails(provider, monkeypatch):
-    monkeypatch.setattr(agy.sys, "platform", "linux")
-    with pytest.raises(agy.AgyError, match="macOS"):
+    monkeypatch.setattr(agy.sys, "platform", "win32")
+    with pytest.raises(agy.AgyError, match="macOS Keychain, Linux Secret Service"):
         provider.add_account()
 
 
@@ -1985,3 +1985,75 @@ def test_reap_orphan_tempdirs_leaves_symlinks_and_plain_files(provider, tmp_path
     assert (target / "keep").is_dir()
     assert plain.read_text() == "not a dir"
     assert removed_paths == []
+
+
+def test_linux_secret_service_add_switch_and_status(provider, monkeypatch):
+    monkeypatch.setattr(agy, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(macos_keychain, "get_password", lambda *_: pytest.fail("macos read"))
+    monkeypatch.setattr(macos_keychain, "set_password", lambda *_: pytest.fail("macos write"))
+
+    first = auth("one@example.com")
+    second = auth("two@example.com")
+    linux_secret_service.set_password("gemini", "antigravity", json.dumps(first))
+    provider.add_account()
+    linux_secret_service.set_password("gemini", "antigravity", json.dumps(second))
+    provider.add_account()
+
+    assert provider.status()["activeAccountNumber"] == 2
+    result = provider.switch_to("1", json_output=True)
+    assert result["to"] == {"number": 1, "email": "one@example.com"}
+    assert json.loads(linux_secret_service.get_password("gemini", "antigravity")) == first
+    assert provider.status()["activeAccountNumber"] == 1
+
+
+def test_linux_secret_service_error_and_fallback_conflict_fail_closed(provider, monkeypatch):
+    monkeypatch.setattr(agy, "sys", SimpleNamespace(platform="linux"))
+    linux_secret_service.set_password("gemini", "antigravity", json.dumps(auth("one@example.com")))
+    provider.add_account()
+    linux_secret_service.set_password("gemini", "antigravity", json.dumps(auth("two@example.com")))
+    provider.add_account()
+
+    fallback = Path.home() / agy._RELATIVE_AUTH
+    provider._write(fallback, auth("stale@example.com"))
+    with pytest.raises(agy.AgyError, match="Secret Service and fallback file conflict"):
+        provider.switch_to("1")
+    fallback.unlink()
+
+    def denied(*_):
+        raise linux_secret_service.SecretServiceError("synthetic-refresh locked")
+
+    monkeypatch.setattr(linux_secret_service, "get_password", denied)
+    with pytest.raises(agy.AgyError) as raised:
+        provider.switch_to("1")
+    assert str(raised.value) == "Cannot read Antigravity native Secret Service"
+    assert "synthetic-refresh" not in str(raised.value)
+
+
+def test_linux_secret_service_leftover_fallback_moved_aside(provider, monkeypatch):
+    monkeypatch.setattr(agy, "sys", SimpleNamespace(platform="linux"))
+    linux_secret_service.set_password("gemini", "antigravity", json.dumps(auth("one@example.com")))
+    provider.add_account()
+    linux_secret_service.set_password("gemini", "antigravity", json.dumps(auth("two@example.com")))
+    provider.add_account()
+
+    fallback = Path.home() / agy._RELATIVE_AUTH
+    leftover = auth("two@example.com", token={
+        "access_token": "older-access", "refresh_token": "synthetic-refresh",
+        "expiry": "1999-01-01T00:00:00Z"})
+    provider._write(fallback, leftover)
+
+    provider.switch_to("1")
+    assert json.loads(linux_secret_service.get_password("gemini", "antigravity"))["id_token_email"] == "one@example.com"
+    assert not fallback.exists()
+    assert json.loads((provider.backup_dir / "stale-fallback.json").read_text()) == leftover
+
+
+def test_linux_ssh_prefers_file_backend_over_secret_service(provider, monkeypatch):
+    monkeypatch.setattr(agy, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setenv("SSH_TTY", "/dev/pts/1")
+    monkeypatch.setattr(linux_secret_service, "get_password", lambda *_: pytest.fail("secret-service read"))
+    fallback = Path.home() / agy._RELATIVE_AUTH
+    provider._write(fallback, auth("ssh@example.com"))
+
+    provider.add_account()
+    assert provider.status()["email"] == "ssh@example.com"

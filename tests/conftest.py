@@ -19,6 +19,7 @@ from unittest.mock import patch
 
 import pytest
 
+from ccswap import linux_secret_service as _linux_secret_service
 from ccswap import macos_keychain as _macos_keychain
 from ccswap import paths as _paths
 
@@ -548,6 +549,10 @@ def block_real_keychain(request, monkeypatch):
     monkeypatch.setattr(_macos_keychain, "item_exists", store.item_exists)
     monkeypatch.setattr(_macos_keychain, "set_password", store.set_password)
     monkeypatch.setattr(_macos_keychain, "delete_password", store.delete_password)
+    linux_store = _KeychainStore()
+    monkeypatch.setattr(_linux_secret_service, "get_password", linux_store.get_password)
+    monkeypatch.setattr(_linux_secret_service, "set_password", linux_store.set_password)
+    monkeypatch.setattr(_linux_secret_service, "delete_password", linux_store.delete_password)
     yield store
 
 

@@ -16,7 +16,7 @@ from datetime import datetime
 from collections.abc import Callable
 from pathlib import Path
 
-from ccswap import macos_keychain, paths, spawn, usage_history
+from ccswap import linux_secret_service, macos_keychain, paths, spawn, usage_history
 from ccswap.settings import load_ui_settings
 from ccswap.exceptions import ClaudeSwitchError
 from ccswap.fsutil import atomic_write_text
@@ -302,15 +302,28 @@ class AgyAccountSwitcher:
         if any(os.environ.get(key) for key in _SSH_KEYS):
             credential = Credential.parse(_json_file(fallback)) if fallback.exists() else None
             return NativeLogin("file", credential)
-        if sys.platform != "darwin":
-            raise AgyError("Native Antigravity switching requires macOS Keychain or an SSH file backend")
+        if sys.platform == "darwin":
+            backend = "keychain"
+            store_name = "Keychain"
+            read_password = macos_keychain.get_password
+            store_errors = macos_keychain.KEYCHAIN_ERRORS
+        elif sys.platform.startswith("linux"):
+            backend = "secret-service"
+            store_name = "Secret Service"
+            read_password = linux_secret_service.get_password
+            store_errors = linux_secret_service.SECRET_SERVICE_ERRORS
+        else:
+            raise AgyError(
+                "Native Antigravity switching requires macOS Keychain, "
+                "Linux Secret Service, or an SSH file backend"
+            )
         marker = fallback.parent / "cache/antigravity-keyring-unavailable"
         if marker.exists():
             raise AgyError("Antigravity native backend is ambiguous; keyring-unavailable marker exists")
         try:
-            raw = macos_keychain.get_password(_SERVICE, _ACCOUNT)
-        except macos_keychain.KEYCHAIN_ERRORS:
-            raise AgyError("Cannot read Antigravity native Keychain") from None
+            raw = read_password(_SERVICE, _ACCOUNT)
+        except store_errors:
+            raise AgyError(f"Cannot read Antigravity native {store_name}") from None
         credential = None
         if raw is not None:
             try:
@@ -333,20 +346,20 @@ class AgyAccountSwitcher:
                 or file_credential.document["token"]["refresh_token"]
                 != credential.document["token"]["refresh_token"]
             ):
-                raise AgyError("Antigravity Keychain and fallback file conflict")
-            # Same login as the Keychain: agy leaves this behind after one failed
-            # Keychain save and never removes it. Left in place it would become
-            # active after a switch if the Keychain ever failed, so keep a private
+                raise AgyError(f"Antigravity {store_name} and fallback file conflict")
+            # Same login as the native keyring: agy leaves this behind after one failed
+            # keyring save and never removes it. Left in place it would become
+            # active after a switch if the keyring ever failed, so keep a private
             # copy and remove it.
             self._write(self._stale_fallback_path, file_credential.document)
             # agy shares no lock with ccswap; never delete a login it wrote since.
             if fallback.exists() and _json_file(fallback) != file_credential.document:
-                raise AgyError("Antigravity Keychain and fallback file conflict")
+                raise AgyError(f"Antigravity {store_name} and fallback file conflict")
             try:
                 fallback.unlink(missing_ok=True)
             except OSError:
                 raise AgyError("Cannot move aside the stale Antigravity fallback file") from None
-        return NativeLogin("keychain", credential)
+        return NativeLogin(backend, credential)
 
     @staticmethod
     def _preflight(login: NativeLogin, target: Credential) -> None:
@@ -363,9 +376,15 @@ class AgyAccountSwitcher:
         try:
             if original.backend == "file":
                 self._write(Path.home() / _RELATIVE_AUTH, target.document)
+            elif original.backend == "secret-service":
+                linux_secret_service.set_password(_SERVICE, _ACCOUNT, _encode(target.document))
             else:
                 macos_keychain.set_password(_SERVICE, _ACCOUNT, _encode(target.document))
-        except (AgyError, *macos_keychain.KEYCHAIN_ERRORS):
+        except (
+            AgyError,
+            *macos_keychain.KEYCHAIN_ERRORS,
+            *linux_secret_service.SECRET_SERVICE_ERRORS,
+        ):
             failed = True
         try:
             observed = self._native()
