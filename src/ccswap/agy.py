@@ -70,6 +70,29 @@ class _UsageSkipped(Exception):
     """The snapshot deadline passed before a child could start."""
 
 
+def _resolve_agy_binary() -> str | None:
+    """Resolve ``agy`` while skipping ``mise`` shims that fail under a temp HOME."""
+    binary = shutil.which("agy")
+    if binary is None:
+        return None
+    try:
+        resolved_name = Path(binary).resolve().name
+    except OSError:
+        return binary
+    if resolved_name != "mise":
+        return binary
+    shim_dir = os.path.normcase(os.path.realpath(os.path.dirname(binary)))
+    remaining = [
+        entry for entry in os.environ.get("PATH", "").split(os.pathsep)
+        if entry and os.path.normcase(os.path.realpath(entry)) != shim_dir
+    ]
+    if remaining:
+        fallback = shutil.which("agy", path=os.pathsep.join(remaining))
+        if fallback is not None:
+            return fallback
+    return binary
+
+
 def _private_dir(path: Path) -> None:
     missing = []
     current = path
@@ -622,7 +645,7 @@ class AgyAccountSwitcher:
         cached = self._usage_cache(number)
         if cached["recovery"] is not None:
             raise _RecoveryRequired(UsageRecovery(**cached["recovery"]))
-        binary = shutil.which("agy")
+        binary = _resolve_agy_binary()
         if binary is None:
             raise AgyError(_CLI_MISSING)
         binary = str(Path(binary).absolute())

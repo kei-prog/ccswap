@@ -2057,3 +2057,21 @@ def test_linux_ssh_prefers_file_backend_over_secret_service(provider, monkeypatc
 
     provider.add_account()
     assert provider.status()["email"] == "ssh@example.com"
+
+
+def test_resolve_agy_binary_skips_mise_shim(tmp_path, monkeypatch):
+    mise_bin = tmp_path / "mise"
+    mise_bin.write_text("#!/bin/sh\n")
+    mise_bin.chmod(0o755)
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    shim = shims / "agy"
+    shim.symlink_to(mise_bin)
+    real_dir = tmp_path / "local-bin"
+    real_dir.mkdir()
+    real_agy = real_dir / "agy"
+    real_agy.write_text("#!/bin/sh\n")
+    real_agy.chmod(0o755)
+
+    monkeypatch.setenv("PATH", f"{shims}{os.pathsep}{real_dir}")
+    assert agy._resolve_agy_binary() == str(real_agy)
