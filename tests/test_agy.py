@@ -485,6 +485,40 @@ def test_unknown_window_is_kept_and_cached(provider):
     provider.accounts_snapshot(fetch=set())  # cache validation accepts it
 
 
+@pytest.mark.parametrize("mode", ["omit", None, ""])
+def test_optional_reset_time_is_accepted_and_cached(provider, capsys, mode):
+    document = quota()
+    bucket = document["command"]["data"]["groups"][1]["buckets"][0]
+    if mode == "omit":
+        bucket.pop("reset_time")
+    else:
+        bucket["reset_time"] = mode
+    windows = agy.parse_usage(document)["scoped"]
+    target = next(w for w in windows if w["bucket_id"] == bucket["id"])
+    assert "resets_at" not in target
+    native(auth())
+    provider.add_account()
+    provider._write(provider.backup_dir / "usage-1.json", {
+        "lastGood": {"scoped": windows},
+        "fetchedAt": 10**12,
+        "attemptedAt": 10**12,
+    })
+    snap = provider.accounts_snapshot(fetch=set())
+    assert snap.accounts[0].usage.last_error is None
+    capsys.readouterr()
+    provider.usage_status()
+    out = capsys.readouterr().out
+    assert f"{target['name']}:" in out and "; resets None" not in out
+
+
+@pytest.mark.parametrize("bad", [123, True, "not-a-date", "2030-01-01T00:00:00"])
+def test_malformed_reset_time_is_rejected(bad):
+    document = quota()
+    document["command"]["data"]["groups"][0]["buckets"][0]["reset_time"] = bad
+    with pytest.raises(agy.AgyError, match="quota"):
+        agy.parse_usage(document)
+
+
 @pytest.mark.parametrize("bad", ["", None, 5])
 def test_malformed_window_is_rejected(bad):
     document = quota()

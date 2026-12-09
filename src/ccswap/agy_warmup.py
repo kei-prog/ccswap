@@ -35,8 +35,9 @@ def _ready(usage: dict | None, fetched_at: object, now: float) -> bool:
     if "Weekly" not in windows or "5h" not in windows or windows["Weekly"][0] >= 100:
         return False
     reset = parse_reset_ts(windows["5h"][1])
-    # Even a 0% window may be running; only a reading taken after its reset proves it idle.
-    return reset is not None and reset <= fetched_at
+    # Even a 0% window may be running; a missing reset (agy 1.5.27+ unused bucket)
+    # or a reading taken after its reset proves it idle.
+    return (reset is None and windows["5h"][0] == 0) or (reset is not None and reset <= fetched_at)
 
 
 def eligible(account: AccountSnapshot, now: float) -> bool:

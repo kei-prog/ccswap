@@ -32,6 +32,7 @@ IDLE = _usage(40, 0, five_hour_reset=FETCHED - 1)
 @pytest.mark.parametrize(("change", "ok"), [
     ({}, True),
     ({"usage": _usage(40, 0, five_hour_reset=0)}, True),  # 1970 placeholder: never used
+    ({"usage": {"scoped": [IDLE["scoped"][0], {k: v for k, v in IDLE["scoped"][1].items() if k != "resets_at"}]}}, True),  # agy 1.5.27+ unused bucket omits reset_time
     ({"usage": _usage(40, 0, five_hour_reset=NOW + 3_600)}, False),  # running at 0%
     ({"usage": _usage(40, 0, five_hour_reset=FETCHED + 1)}, False),  # reset after the reading
     ({"usage": _usage(100, 0, five_hour_reset=FETCHED - 1)}, False),  # weekly exhausted
