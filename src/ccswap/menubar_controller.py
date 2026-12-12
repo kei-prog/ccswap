@@ -46,6 +46,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from ccswap.peer import manual_switch
 from ccswap import launch_agent, notify, oauth, subscription
 from ccswap.exceptions import ClaudeSwitchError, CredentialReadError, LockError
 from ccswap.json_output import provider_entry, usage_row_fields
@@ -730,7 +731,9 @@ class MenuBarController:
     def switch_to(self, provider_id: str, number: int) -> bool:
         spec = self.providers.get(provider_id)
         sw = self._usable(provider_id, spec and spec.capabilities.switch)
-        if sw is None or not self._guard(lambda: sw.switch_to(str(number))):
+        if sw is None or not self._guard(lambda: manual_switch(
+            provider_id, sw.switch_to, str(number), warn=lambda msg: self.alert(APP, msg)
+        )):
             return False
         self._notified_switch(spec)
         return self._done(provider_id)
@@ -752,7 +755,9 @@ class MenuBarController:
                 kwargs.update(models=models, model_source="autoswitch.model")
         self.last_note = None
         before = self._active_number(sw)
-        if not self._guard(lambda: sw.switch(**kwargs)):
+        if not self._guard(lambda: manual_switch(
+            provider_id, sw.switch, warn=lambda msg: self.alert(APP, msg), **kwargs
+        )):
             return False
         after = self._active_number(sw)
         self.last_switch_changed = before is None or after != before

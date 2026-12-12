@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from stat import S_ISDIR
 
+from ccswap.peer import manual_result
 from ccswap import macos_keychain
 
 from ccswap.exceptions import (
@@ -7755,7 +7756,7 @@ class ClaudeAccountSwitcher:
             op = self._perform_switch(target, emit_output=not json_output)
             return (
                 self._switch_result_from_op(op, strategy_label, warnings)
-                if json_output else None
+                if json_output or manual_result.get() else None
             )
 
         current_email, current_org_uuid = identity
@@ -7830,7 +7831,7 @@ class ClaudeAccountSwitcher:
                 op = self._perform_switch(target, emit_output=not json_output)
                 return (
                     self._switch_result_from_op(op, strategy_label, warnings)
-                    if json_output else None
+                    if json_output or manual_result.get() else None
                 )
             if note == "current-unavailable":
                 if json_output:
@@ -8113,7 +8114,7 @@ class ClaudeAccountSwitcher:
         )
         return (
             self._switch_result_from_op(op, strategy_label, warnings)
-            if json_output else None
+            if json_output or manual_result.get() else None
         )
 
     def switch_to(
@@ -8223,7 +8224,7 @@ class ClaudeAccountSwitcher:
             force_activate=force,
             provenance=provenance,
         )
-        result = self._switch_result_from_op(op, "direct") if json_output else None
+        result = self._switch_result_from_op(op, "direct") if json_output or manual_result.get() else None
         # A forced self-activation really rewrote the live credentials from the
         # stored backup — "already-active" would misdescribe that mutation.
         # A cross-slot force stays "switched": reason reports the outcome, not

@@ -13,6 +13,7 @@ import sys
 import threading
 
 import ccswap
+from ccswap.peer import manual_switch
 from ccswap import paths, printer
 from ccswap.codex import CodexAccountSwitcher
 from ccswap.exceptions import ClaudeSwitchError, ConfigError, LockError
@@ -1069,9 +1070,9 @@ def _provider_command(spec, argv: list[str]) -> None:
             _run_standby(switcher, spec.label, args.account, args.unset)
         elif args.action == "switch":
             if args.account is None:
-                payload = switcher.switch(strategy=args.strategy, json_output=args.json)
+                payload = manual_switch(spec.id, switcher.switch, strategy=args.strategy, json_output=args.json)
             else:
-                payload = switcher.switch_to(args.account, json_output=args.json)
+                payload = manual_switch(spec.id, switcher.switch_to, args.account, json_output=args.json)
             if args.json:
                 print(json.dumps(payload, indent=2))
         elif args.action == "list":
@@ -1249,9 +1250,9 @@ def _codex_command(argv: list[str]) -> None:
             sys.exit(engine.run_loop())
         else:
             if args.account:
-                result = switcher.switch_to(args.account, json_output=args.json)
+                result = manual_switch("codex", switcher.switch_to, args.account, json_output=args.json)
             else:
-                result = switcher.switch(strategy=args.strategy, json_output=args.json)
+                result = manual_switch("codex", switcher.switch, strategy=args.strategy, json_output=args.json)
             if args.json:
                 print(json.dumps(result, indent=2))
     except ClaudeSwitchError as exc:
@@ -2684,7 +2685,8 @@ The original flag spellings (%(prog)s --switch, %(prog)s --list, ...) keep worki
                 models = parse_model_names(load_settings(switcher.backup_dir).model)
                 model_source = "autoswitch.model" if models else None
             switched_from = (switcher._get_sequence_data() or {}).get("activeAccountNumber")
-            payload = switcher.switch(
+            payload = manual_switch(
+                "claude", switcher.switch,
                 strategy=args.strategy,
                 json_output=args.json,
                 models=models,
@@ -2695,7 +2697,8 @@ The original flag spellings (%(prog)s --switch, %(prog)s --list, ...) keep worki
                 payload["modelSource"] = model_source
         elif args.switch_to:
             switched_from = (switcher._get_sequence_data() or {}).get("activeAccountNumber")
-            payload = switcher.switch_to(
+            payload = manual_switch(
+                "claude", switcher.switch_to,
                 args.switch_to, json_output=args.json, force=args.force
             )
         elif args.status:

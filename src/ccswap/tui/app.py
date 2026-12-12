@@ -18,6 +18,7 @@ from textual.reactive import reactive
 from textual.system_commands import SystemCommandsProvider
 from textual.worker import WorkerState
 
+from ccswap.peer import manual_switch
 from ccswap import printer
 from ccswap.codex import CodexAccountSwitcher
 from ccswap.agy import AgyAccountSwitcher
@@ -544,7 +545,7 @@ class CswapApp(App):
             self.gettext("Switch {provider} to account {number}").format(
                 provider=PROVIDER_LABELS[provider], number=number
             ),
-            partial(self.switcher_for(provider).switch_to, number, json_output=True),
+            partial(manual_switch, provider, self.switcher_for(provider).switch_to, number, json_output=True),
         )
 
     def do_switch_best(self, provider: str) -> None:
@@ -561,7 +562,7 @@ class CswapApp(App):
         self._start_action(
             self.gettext("Switch (best)"),
             partial(
-                self.switcher_for(provider).switch,
+                manual_switch, provider, self.switcher_for(provider).switch,
                 strategy="best",
                 json_output=True,
                 **kwargs,
