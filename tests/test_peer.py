@@ -53,9 +53,37 @@ def test_missing_or_duplicate():
             peer.resolve(ids, "same")
 
 
+def test_send_uses_ssh_with_stdin_script(monkeypatch):
+    digest = "a" * 64
+    run = Mock()
+    monkeypatch.setattr(peer.subprocess, "run", run)
+    peer.send("mac-herdr", "agy", digest, check_only=True)
+    cmd = run.call_args.args[0]
+    assert cmd[0] == "ssh"
+    assert cmd[-8:] == ["--", "mac-herdr", "sh", "-s", "--", "agy", digest, "check"]
+    assert run.call_args.kwargs["input"] == peer.REMOTE_SCRIPT
+    assert run.call_args.kwargs["text"] is True
+    assert run.call_args.kwargs["check"] is True
+
+
+@pytest.mark.parametrize("host,provider,digest,check_only", [
+    ("-bad", "agy", "a" * 64, False),
+    ("mac herdr", "agy", "a" * 64, False),
+    ("mac-herdr", "unknown", "a" * 64, False),
+    ("mac-herdr", "agy", "not-a-digest", False),
+    ("mac-herdr", "agy", "A" * 64, False),
+])
+def test_send_rejects_invalid_inputs(monkeypatch, host, provider, digest, check_only):
+    run = Mock()
+    monkeypatch.setattr(peer.subprocess, "run", run)
+    with pytest.raises(ValueError):
+        peer.send(host, provider, digest, check_only=check_only)
+    run.assert_not_called()
+
+
 def test_unreachable_keeps_switch(setup, monkeypatch):
     monkeypatch.setattr(peer, "identities", lambda _: {"1": "id"})
-    send = Mock(side_effect=subprocess.TimeoutExpired("rex", 5))
+    send = Mock(side_effect=subprocess.TimeoutExpired("ssh", 5))
     monkeypatch.setattr(peer, "send", send)
     warn = Mock()
     peer.manual_switch("agy", lambda: {"switched": False})

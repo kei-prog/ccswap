@@ -1,4 +1,4 @@
-"""Run in a Rex login terminal on the receiving machine."""
+"""Run on the receiving machine to mirror a peer switch."""
 import sys
 
 from ccswap import providers
